@@ -20,10 +20,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install the normal registry test prerequisite
+        run: sudo apt-get update && sudo apt-get install -y redis-server
       - name: Resolve reviewed dependency updates without lifecycle scripts
         run: yarn install --ignore-scripts --non-interactive --network-timeout 120000
       - name: Audit unchanged security threshold
         run: yarn test:dependency-audit
+      - name: Compare baseline and candidate advisory metadata
+        shell: bash
+        run: |
+          git fetch origin a9b3a1ddf27980000d94f6404b3d8749e1d59ab1 --no-tags
+          node --input-type=module - <<'JSADVISORY'
+          import {spawnSync,execFileSync} from 'node:child_process';
+          import {mkdtempSync,writeFileSync} from 'node:fs';
+          import {tmpdir} from 'node:os';
+          import {join} from 'node:path';
+          const baseline=mkdtempSync(join(tmpdir(),'research-audit-baseline-'));
+          for(const file of ['package.json','yarn.lock'])writeFileSync(join(baseline,file),execFileSync('git',['show','a9b3a1ddf27980000d94f6404b3d8749e1d59ab1:'+file]));
+          for(const [label,cwd] of [['baseline',baseline],['candidate',process.cwd()]]){
+            const r=spawnSync('yarn',['audit','--json'],{cwd,encoding:'utf8',timeout:120000,maxBuffer:16*1024*1024});
+            if(r.error||r.signal)throw Error('Advisory metadata unavailable');
+            const records=r.stdout.split('\n').filter(Boolean).map(l=>JSON.parse(l));
+            const summary=records.find(r=>r.type==='auditSummary')?.data?.vulnerabilities;
+            const levels=['info','low','moderate','high','critical'];
+            if(!summary||levels.some(l=>!Number.isSafeInteger(summary[l])||summary[l]<0)||r.status!==levels.reduce((m,l,i)=>m|(summary[l]?1<<i:0),0))throw Error('Incomplete audit metadata');
+            const low=records.filter(r=>r.type==='auditAdvisory'&&r.data.advisory.severity==='low').map(r=>({id:r.data.advisory.id,module:r.data.advisory.module_name,url:r.data.advisory.url,path:r.data.resolution?.path}));
+            console.log('RESEARCH_ADVISORY_COMPARISON '+JSON.stringify({label,summary,low}));
+          }
+          JSADVISORY
       - name: Publish public lockfile as a checksummed log receipt
         shell: bash
         run: |
