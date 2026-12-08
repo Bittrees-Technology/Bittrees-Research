@@ -1,0 +1,54 @@
+name: Research bounded dependency lockfile validation
+on:
+  push:
+    branches: [maintenance/research-lockfile-20261208]
+permissions:
+  contents: read
+concurrency:
+  group: research-lockfile-validation
+  cancel-in-progress: true
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RESEARCH_RECOVERY_LIVE: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve reviewed dependency updates without lifecycle scripts
+        run: yarn install --ignore-scripts --non-interactive --network-timeout 120000
+      - name: Audit unchanged security threshold
+        run: yarn test:dependency-audit
+      - name: Publish public lockfile as a checksummed log receipt
+        shell: bash
+        run: |
+          python3 - <<'PYLOCK'
+          import pathlib,hashlib,uuid
+          p=pathlib.Path('yarn.lock');data=p.read_bytes();token=str(uuid.uuid4())
+          print('::stop-commands::'+token,flush=True)
+          print('RESEARCH_LOCKFILE_BEGIN',flush=True)
+          print(data.decode(),end='',flush=True)
+          print('RESEARCH_LOCKFILE_END',flush=True)
+          print('RESEARCH_LOCKFILE_SHA256 '+hashlib.sha256(data).hexdigest(),flush=True)
+          print('RESEARCH_LOCKFILE_BYTES '+str(len(data)),flush=True)
+          print('::'+token+'::',flush=True)
+          PYLOCK
+      - name: Validate compatibility with the preserved public-first routing candidate
+        shell: bash
+        run: |
+          git fetch origin ae658cc6da03fc13f557ade57bcaa45efccae8f1 --no-tags
+          git show ae658cc6da03fc13f557ade57bcaa45efccae8f1 --format= | git apply --check
+          git show ae658cc6da03fc13f557ade57bcaa45efccae8f1 --format= | git apply
+          git add package.json yarn.lock scripts/minimatch-compat.test.mjs shared/mainnet-rpc.mjs shared/mainnet-rpc.d.mts scripts/mainnet-rpc.test.mjs tests/membership/reader.browser.ts
+          echo "RESEARCH_COMBINED_TREE $(git write-tree)"
+          yarn test
+          yarn test:membership-unit
+          yarn build
+          yarn playwright install --with-deps chromium
+          yarn test:membership-browser
+          yarn test:app-recovery

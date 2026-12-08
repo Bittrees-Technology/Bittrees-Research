@@ -10,7 +10,7 @@ for(const profile of corpus.profiles)test(`reviewed minimatch APIs preserve ${pr
  const packageURL=new URL(`../node_modules/${profile.caller}/package.json`,import.meta.url);
  assert.equal(JSON.parse(readFileSync(packageURL,'utf8')).version,profile.version,'Review compatibility again when the caller changes.');
  const require=createRequire(packageURL),matcher=require('minimatch');
- assert.equal(require('minimatch/package.json').version,'11.0.1');
+ assert.equal(require('minimatch/package.json').version,'11.0.8');
  for(const [i,c] of corpus.cases.entries()){
   assert.equal(new matcher.Minimatch(c.pattern,profile.options).match(c.path),profile.expected[i],JSON.stringify(c));
   assert.equal(matcher.minimatch(c.path,c.pattern,profile.options),profile.expected[i],JSON.stringify(c));
