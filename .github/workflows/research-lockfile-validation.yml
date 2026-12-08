@@ -22,8 +22,8 @@ jobs:
           node-version: '24'
       - name: Install the normal registry test prerequisite
         run: sudo apt-get update && sudo apt-get install -y redis-server
-      - name: Resolve reviewed dependency updates without lifecycle scripts
-        run: yarn install --ignore-scripts --non-interactive --network-timeout 120000
+      - name: Validate the exact frozen dependency lockfile without lifecycle scripts
+        run: yarn install --frozen-lockfile --ignore-scripts --non-interactive --network-timeout 120000
       - name: Audit unchanged security threshold
         run: yarn test:dependency-audit
       - name: Compare baseline and candidate advisory metadata
@@ -75,4 +75,16 @@ jobs:
           yarn build
           yarn playwright install --with-deps chromium
           yarn test:membership-browser
+          yarn test:contributors-browser
           yarn test:app-recovery
+      - name: Preserve bounded synthetic browser failure context
+        if: failure()
+        run: |
+          python3 - <<'PYCONTEXT'
+          import pathlib
+          remaining=65536
+          for p in sorted(pathlib.Path('test-results').glob('**/error-context.md')):
+            data=p.read_text()[:min(32768,remaining)];remaining-=len(data)
+            print('RESEARCH_SYNTHETIC_CONTEXT '+str(p));print(data)
+            if remaining<=0:break
+          PYCONTEXT
