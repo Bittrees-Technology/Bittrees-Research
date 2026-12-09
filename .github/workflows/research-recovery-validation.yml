@@ -37,7 +37,8 @@ jobs:
       - run: yarn build
       - run: yarn playwright install --with-deps chromium
       - name: Existing contributor assertions without retries
-        run: yarn playwright test -c playwright.contributors.config.ts tests/contributors/member-application.spec.ts --grep 'current membership: valid' --repeat-each=3
+        run: |
+          yarn playwright test -c playwright.contributors.config.ts tests/contributors/member-application.spec.ts --grep 'current membership: valid' --repeat-each=3
       - name: Sanitized membership and connection trace on this exact build
         if: success() || failure()
         run: |
