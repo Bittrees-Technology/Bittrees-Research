@@ -46,7 +46,12 @@ export function mainnetTransport(configuredUrl, options = {}) {
           options.fetchOptions?.signal?.throwIfAborted();
           if (Date.now() < unavailableUntil) throw Object.assign(new Error('Ethereum provider temporarily unavailable'), {[transientFailure]: true});
           try {
-            return await configured.request(args, requestOptions);
+            // Viem partitions HTTP batches by the request signal, not the
+            // transport fetch signal. Keep old and current wallet proofs apart.
+            return await configured.request(args, {
+              ...requestOptions,
+              signal: requestOptions?.signal ?? options.fetchOptions?.signal,
+            });
           } catch (error) {
             options.fetchOptions?.signal?.throwIfAborted();
             const reverted = error instanceof BaseError && error.walk(cause => {

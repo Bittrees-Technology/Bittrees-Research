@@ -67,3 +67,24 @@ test('built app clears the pending mint notice on a wallet change without carryi
   expect(await app.page.evaluate(()=>(window as any).__mintTransactions)).toBe(1);
  } finally {await app.close();}
 });
+
+test('wallet changes require fresh evidence and retain unavailable until an explicit successful retry',async({browser,baseURL})=>{
+ const app=await setup(browser,baseURL!,'empty',false,false,true);
+ try {
+  await app.page.getByRole('button',{name:/^Mint membership —/}).click();
+  await expect.poll(()=>app.page.evaluate(()=>(window as any).__mintTransactions)).toBe(1);
+  app.confirmTransaction();
+  await expect(app.page.getByRole('heading',{name:'Transaction confirmed',exact:true})).toBeVisible({timeout:20000});
+  app.setMode('unavailable');
+  await app.page.evaluate(()=>(window as any).__membershipChange('account'));
+  await expect(app.page.getByRole('heading',{name:'Membership verification unavailable',exact:true})).toBeVisible({timeout:20000});
+  await expect(app.page.getByRole('heading',{name:'Transaction confirmed',exact:true})).toHaveCount(0);
+  await expect(app.page.getByRole('heading',{name:'Members Chat',exact:true})).toHaveCount(0);
+  await expect(app.page.getByRole('heading',{name:'Join Bittrees Research',exact:true})).toHaveCount(0);
+  app.setMode('valid');
+  await app.page.getByRole('button',{name:'Retry membership check',exact:true}).click();
+  await expect(app.page.getByRole('heading',{name:'Join Bittrees Research',exact:true})).toBeVisible();
+  await expect(app.page.getByRole('heading',{name:'Members Chat',exact:true})).toHaveCount(0);
+  expect(await app.page.evaluate(()=>(window as any).__mintTransactions)).toBe(1);
+ } finally {await app.close();}
+});
