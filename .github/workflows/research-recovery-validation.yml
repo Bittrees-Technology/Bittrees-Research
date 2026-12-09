@@ -1,0 +1,64 @@
+name: Research disposable wallet recovery validation
+on:
+  push:
+    branches: [maintenance/research-recovery-20261209]
+permissions:
+  contents: read
+concurrency:
+  group: research-disposable-recovery
+  cancel-in-progress: true
+jobs:
+  recovery-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RESEARCH_RECOVERY_LIVE: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: yarn install --frozen-lockfile --ignore-scripts --non-interactive
+      - run: yarn test:dependency-audit
+      - run: yarn playwright install --with-deps chromium
+      - name: Observe the old implementation in a disposable browser fixture
+        shell: bash
+        run: |
+          git fetch origin c5d9cbbe8581e623f99be65842c4384f27347e56 --no-tags
+          git show c5d9cbbe8581e623f99be65842c4384f27347e56:shared/mainnet-rpc.mjs > shared/mainnet-rpc.mjs
+          yarn build
+          python3 - <<'PYBEFORE'
+          import subprocess,pathlib,json
+          unit=subprocess.run(['node','--test','scripts/mainnet-rpc.test.mjs'],capture_output=True,text=True)
+          print('RESEARCH_OLD_BATCH_TEST_EXIT '+str(unit.returncode))
+          assert unit.returncode!=0 and 'fresh proof must use its own cancellation scope' in unit.stdout+unit.stderr
+          run=subprocess.run(['yarn','playwright','test','-c','playwright.app-recovery.config.ts','tests/app-recovery/membership-mint.spec.ts','--grep','built app clears the pending mint notice on a wallet change without carrying access'],capture_output=True,text=True)
+          print(run.stdout[-6000:]);print(run.stderr[-2000:])
+          contexts=list(pathlib.Path('test-results/app-recovery').glob('**/error-context.md'))
+          unavailable=any('Membership verification unavailable' in p.read_text().split('```yaml',1)[-1].split('```',1)[0] for p in contexts)
+          print('RESEARCH_OLD_BROWSER '+json.dumps({'exit':run.returncode,'unavailableSnapshot':unavailable}))
+          assert run.returncode==0 or run.returncode==1 and unavailable, 'Unexpected fixture failure; not accepted as reproduction'
+          PYBEFORE
+      - name: Restore exact candidate and verify isolation plus unavailable recovery
+        shell: bash
+        run: |
+          git show HEAD:shared/mainnet-rpc.mjs > shared/mainnet-rpc.mjs
+          git diff --exit-code
+          node --test scripts/mainnet-rpc.test.mjs
+          yarn test:membership-unit
+          yarn build
+          yarn test:membership-browser
+          yarn test:app-recovery
+      - name: Retain bounded synthetic failure context
+        if: failure()
+        run: |
+          python3 - <<'PYCONTEXT'
+          import pathlib
+          remaining=65536
+          for p in sorted(pathlib.Path('test-results').glob('**/error-context.md')):
+            data=p.read_text()[:min(32768,remaining)];remaining-=len(data)
+            print('RESEARCH_SYNTHETIC_CONTEXT '+str(p));print(data)
+            if remaining<=0:break
+          PYCONTEXT
