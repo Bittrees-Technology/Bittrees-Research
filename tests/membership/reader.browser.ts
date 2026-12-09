@@ -1,4 +1,4 @@
-import {test, expect} from '@playwright/test';
+import {type Route, test, expect} from '@playwright/test';
 import {decodeFunctionData, encodeFunctionResult, multicall3Abi, toHex} from 'viem';
 import {fileURLToPath} from 'node:url';
 import membershipAbi from '../../src/lib/constants/membership.abi.json' with {type: 'json'};
@@ -7,15 +7,10 @@ const owner = '0x1111111111111111111111111111111111111111';
 const membership = '0xCecD807193Cf79B59e9C849b9CCCbA10DD6f8335';
 const source = '/@fs' + fileURLToPath(new URL('../../src/lib/membershipReader.ts', import.meta.url));
 
-for (const scenario of ['active', 'primary timeout', 'blocked', 'revoked', 'expired', 'wrong chain', 'stale', 'reorg', 'outage']) {
-  test(`membership reader survives a primary quota limit with ${scenario} evidence`, async ({page}) => {
+for (const scenario of ['active', 'public timeout', 'public quota', 'public outage', 'blocked', 'revoked', 'expired', 'wrong chain', 'stale', 'reorg', 'outage']) {
+  test(`public-first membership reader preserves ${scenario} evidence`, async ({page}) => {
     let primaryCalls = 0, publicCalls = 0, blocks = 0;
     const now = Math.floor(Date.now() / 1000);
-    await page.route('https://membership-primary.invalid/rpc', async route => {
-      primaryCalls++;
-      if (scenario === 'primary timeout') return;
-      await route.fulfill({status: 429, body: 'Quota exhausted'});
-    });
     const value = (functionName: string) => {
       switch (functionName) {
         case 'blockedWallets': return scenario === 'blocked';
@@ -27,9 +22,7 @@ for (const scenario of ['active', 'primary timeout', 'blocked', 'revoked', 'expi
         default: throw Error(`Unexpected function ${functionName}`);
       }
     };
-    await page.route('https://ethereum-rpc.publicnode.com/', async route => {
-      publicCalls++;
-      if (scenario === 'outage') return route.fulfill({status: 503, body: 'Unavailable'});
+    const respondRoute = async (route: Route) => {
       const respond = (request: {id: number; method: string; params: [{data: `0x${string}`}]}) => {
         let result;
         switch (request.method) {
@@ -61,6 +54,18 @@ for (const scenario of ['active', 'primary timeout', 'blocked', 'revoked', 'expi
       };
       const body = route.request().postDataJSON();
       await route.fulfill({json: Array.isArray(body) ? body.map(respond) : respond(body)});
+    };
+    await page.route('https://membership-primary.invalid/rpc', async route => {
+      primaryCalls++;
+      if (scenario === 'outage') return route.fulfill({status: 503, body: 'Unavailable'});
+      await respondRoute(route);
+    });
+    await page.route('https://ethereum-rpc.publicnode.com/', async route => {
+      publicCalls++;
+      if (scenario === 'public timeout') return;
+      if (scenario === 'public quota') return route.fulfill({status: 429, body: 'Quota exhausted'});
+      if (['public outage', 'outage'].includes(scenario)) return route.fulfill({status: 503, body: 'Unavailable'});
+      await respondRoute(route);
     });
     await page.goto('/');
     const result = await page.evaluate(async ({source, owner, membership}) => {
@@ -68,13 +73,16 @@ for (const scenario of ['active', 'primary timeout', 'blocked', 'revoked', 'expi
       try {return {tokens: await readMembership(owner, membership, new AbortController().signal, () => {})};}
       catch (error) {return {unavailable: true, error: String(error)};}
     }, {source, owner, membership});
-    expect(primaryCalls).toBe(1);
+    if (['public timeout', 'public quota', 'public outage', 'outage'].includes(scenario)) {
+      expect(primaryCalls).toBeGreaterThan(0);
+      expect(publicCalls).toBe(1);
+    } else expect(primaryCalls).toBe(0);
     expect(publicCalls, JSON.stringify(result)).toBeGreaterThan(0);
     if (['blocked', 'wrong chain', 'stale', 'reorg', 'outage'].includes(scenario)) expect(result).toMatchObject({unavailable: true});
     else {
       expect(result, JSON.stringify(result)).toHaveProperty('tokens');
       expect(result.tokens).toHaveLength(1);
-      expect(result.tokens[0].active).toBe(['active', 'primary timeout'].includes(scenario));
+      expect(result.tokens[0].active).toBe(['active', 'public timeout', 'public quota', 'public outage'].includes(scenario));
       expect(result.tokens[0].revoked).toBe(scenario === 'revoked');
       expect(result.tokens[0].isExpired).toBe(scenario === 'expired');
     }
