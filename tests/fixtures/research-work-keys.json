@@ -3,9 +3,5 @@
   "event": {
     "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAkp/9xgfbMjeXIea98yM99owVAgSL9bzE8NMyCn6oTJ4=\n-----END PUBLIC KEY-----\n",
     "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIKit6pAqA1l+tJIDQB/XgWA/+GzztFigi1v91uLrbdZS\n-----END PRIVATE KEY-----\n"
-  },
-  "human": {
-    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEqfG2/2wCRhrBRBxUHE8lxI1Aq44uGePlm7v8XrWDyU=\n-----END PUBLIC KEY-----\n",
-    "privateKey": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAZ3sRUAvBuVTJvt4MmYSWDkcauFIJy+BGKs8BR3Llwo\n-----END PRIVATE KEY-----\n"
   }
 }
