@@ -30,7 +30,11 @@ export function mainnetTransport(primary, options = {}) {
           options.fetchOptions?.signal?.throwIfAborted();
           if (Date.now() < unavailableUntil) throw new Error('Ethereum provider temporarily unavailable');
           try {
-            return await configured.request(args, requestOptions);
+            // Partition Viem HTTP batches by the existing bounded proof signal.
+            return await configured.request(args, {
+              ...requestOptions,
+              signal: requestOptions?.signal ?? options.fetchOptions?.signal,
+            });
           } catch (error) {
             const reverted = error instanceof BaseError && error.walk(cause => {
               const data = typeof cause?.data === 'string' ? cause.data : cause?.data?.data;

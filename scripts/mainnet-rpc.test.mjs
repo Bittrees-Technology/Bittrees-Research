@@ -166,3 +166,26 @@ for (const scenario of [{}, {revoked: true}, {parentExpired: true}, {badCode: tr
     assert(seen.filter(url => url === primary).length <= (scenario.midway ? 3 : 2));
   });
 }
+
+// Viem batches by request signal; transport fetchOptions alone do not isolate scopes.
+test('an aborted wallet proof cannot cancel a different wallet proof in the HTTP batch queue', async () => {
+  const previous = new AbortController(), current = new AbortController();
+  const seen = [];
+  const scoped = (signal, fetchFn) => createPublicClient({chain: mainnet,
+    transport: mainnetTransport(undefined, {batch: {wait: 5}, fetchOptions: {signal},
+      fetchFn: (url, init) => fetchFn(String(url).replace(/\/$/, ''), init)})});
+  const oldReader = scoped(previous.signal, async url => {
+    seen.push({scope: 'previous', url});previous.abort();throw previous.signal.reason;
+  });
+  const newReader = scoped(current.signal, async (url, init) => {
+    seen.push({scope: 'current', url});assert.equal(init.signal.aborted, false);
+    const body = JSON.parse(init.body);
+    const respond = request => ({jsonrpc: '2.0', id: request.id, result: '0x1'});
+    return json(Array.isArray(body) ? body.map(respond) : respond(body));
+  });
+  const [oldProof, newProof] = await Promise.allSettled([oldReader.getChainId(), newReader.getChainId()]);
+  assert.equal(oldProof.status, 'rejected');
+  assert.equal(newProof.status, 'fulfilled', 'fresh proof must use its own cancellation scope');
+  assert.equal(newProof.value, 1);assert.equal(current.signal.aborted, false);
+  assert.deepEqual(seen, [{scope: 'previous', url: PUBLIC_MAINNET_RPC}, {scope: 'current', url: PUBLIC_MAINNET_RPC}]);
+});
