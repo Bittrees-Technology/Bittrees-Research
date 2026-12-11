@@ -94,6 +94,7 @@
     "**/@eslint/config-array/minimatch": "11.0.10",
     "**/@eslint/eslintrc/minimatch": "11.0.10",
     "**/@typescript-eslint/typescript-estree/minimatch": "11.0.10",
-    "**/cross-spawn": "7.1.1"
+    "**/cross-spawn": "7.1.1",
+    "**/@vanilla-extract/css/css-what": "8.1.0"
   }
 }
