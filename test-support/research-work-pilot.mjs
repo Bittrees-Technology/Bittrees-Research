@@ -37,9 +37,11 @@ export function createResearchFixture({enabled=RESEARCH_WORK_ENABLED,publicKey,v
   return {
     kind:'fixture-only',
     receive(envelope) {
-      const event=verifyResearchAssignment(envelope,{publicKey,source:readSource(envelope?.event?.payload?.workItem?.sourceRef?.id),now:now()});
-      const fingerprint=digest(envelope),existing=events.get(event.eventId);
+      // An accepted event's identical retry recovers only its original acknowledgement.
+      // It neither starts a new run nor authorizes a current-revision/status mutation.
+      const fingerprint=digest(envelope),existing=events.get(envelope?.event?.eventId);
       if(existing){if(existing.fingerprint!==fingerprint)throw Error('Event ID conflict');return structuredClone(existing.result);}
+      const event=verifyResearchAssignment(envelope,{publicKey,source:readSource(envelope?.event?.payload?.workItem?.sourceRef?.id),now:now()});
       const work=event.payload.workItem,runKey=work.workId+':'+work.requiredRole.workflowRevision;
       if(runs.has(runKey)||records.has(work.workId))throw Error('Duplicate work run');
       const r={envelope:structuredClone(envelope),work,runId:randomUUID(),revision:1,status:'pending',

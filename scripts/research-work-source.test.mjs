@@ -85,3 +85,13 @@ test('publication binds exact source copy and denies changed source after approv
  const r=review(f),accepted=f.receiver.validate(f.work.workId,{expectedRevision:r.revision,envelope:decision(f,r)});f.source.publicationCopy='changed';assert.throws(()=>f.receiver.recordFixturePublication(f.work.workId,{expectedRevision:accepted.revision,humanDecision:decision(f,r,{approvalRef:'fixture-session:publish'})}),/conflict/);
 });
 test('failed receipt retains binding and bounded reason, never publication',()=>{const f=fixture(),r=f.receive();const failed=f.receiver.fail(f.work.workId,{expectedRevision:r.revision,code:'fixture-review-failed'});assert.equal(failed.status,'failed');assert.deepEqual(failed.sourceRef,r.sourceRef);assert.throws(()=>f.receiver.recordFixturePublication(f.work.workId,{expectedRevision:failed.revision}));});
+
+test('delayed exact duplicate recovers only its original acknowledgement after freshness or source changes',()=>{
+ for(const sourceChanges of [false,true]) {
+  const f=fixture(),ack=f.receive(),r=review(f);f.setTime(now+16*60_000);if(sourceChanges)f.source.revision++;
+  assert.deepEqual(f.receive(),ack);assert.equal(f.receiver.status(f.work.workId).status,'in_review');
+  assert.deepEqual(f.receiver.counts(),{workItems:1,reviews:1,validations:0,receipts:1});
+  const altered=structuredClone(f.envelope);altered.signature='A'.repeat(86)+'==';assert.throws(()=>f.receiver.receive(altered),/Event ID conflict/);
+  assert.throws(()=>f.receiver.validate(f.work.workId,{expectedRevision:r.revision,envelope:decision(f,r)}));
+ }
+});
